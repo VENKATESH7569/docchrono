@@ -1,5 +1,3 @@
-"""Translate workbench commands into existing review decisions."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -115,7 +113,6 @@ class Command(Revision):
 
 
 def state(case: Case) -> dict[str, object]:
-    """Send the list and its references. Fetch raw text only for selected documents."""
     book = case.review
     names = {s.id: PureWindowsPath(s.filename).name for s in case.source_references}
     active = {d.id for d in book.effective}
@@ -125,6 +122,7 @@ def state(case: Case) -> dict[str, object]:
         "sanitized": is_sanitized_case(case.data),
         "parent": case.data.parent_revision,
         "legacy": case.data.migrated_from,
+        "source_times": [t.model_dump(mode="json") for t in case.source_times],
         "documents": [
             {
                 "id": d.id,

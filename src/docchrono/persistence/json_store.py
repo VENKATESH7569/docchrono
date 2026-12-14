@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from pydantic import ValidationError
 
-from docchrono.domain import CaseData, Document, OffsetMap, TemporalExpression
+from docchrono.domain import CaseData, Document, EvidenceSpan, OffsetMap, TemporalExpression
 from docchrono.errors import (
     CompatibilityError,
     IntegrityError,
@@ -174,6 +174,7 @@ def _loads_case_text_impl(text: str) -> CaseData:
         if {
             "migrated_from",
             "historical_decisions",
+            "source_times",
             "lineage",
             "transfers",
             "parent_revision",
@@ -435,6 +436,9 @@ def validate_case_data(data: CaseData, *, sanitized: bool | None = None) -> None
                         f"evidence span {span.id} normalized offsets do not map to raw offsets"
                     )
 
+    if any(not t.evidence_span_id for t in data.source_times):
+        raise IntegrityError("unattached time is missing source evidence")
+    _require_temporal_evidence("source time", data.source_times, evidence_by_id, document_by_id)
     for mention in data.mentions:
         if mention.evidence_span_id not in evidence_by_id:
             raise IntegrityError(
@@ -446,6 +450,7 @@ def validate_case_data(data: CaseData, *, sanitized: bool | None = None) -> None
             f"claim {claim.id} temporal expression",
             claim.temporal,
             evidence_by_id,
+            document_by_id,
         )
         for participant in claim.participants:
             if participant.mention_id is not None and participant.mention_id not in mention_by_id:
@@ -469,6 +474,7 @@ def validate_case_data(data: CaseData, *, sanitized: bool | None = None) -> None
             f"event {event.id} temporal expression",
             event.temporal,
             evidence_by_id,
+            document_by_id,
         )
     for relationship in data.relationships:
         if relationship.source_id not in node_ids or relationship.target_id not in node_ids:
@@ -591,6 +597,7 @@ def _enforce_record_budget(payload: Mapping[str, object]) -> None:
         "source_references",
         "documents",
         "evidence_spans",
+        "source_times",
         "mentions",
         "claims",
         "entities",
@@ -644,12 +651,28 @@ def _enforce_record_budget(payload: Mapping[str, object]) -> None:
 def _require_temporal_evidence(
     label: str,
     expressions: tuple[TemporalExpression, ...],
-    evidence_by_id: Mapping[str, Any],
+    evidence_by_id: Mapping[str, EvidenceSpan],
+    documents: Mapping[str, Document],
 ) -> None:
     for expression in expressions:
         evidence_span_id = expression.evidence_span_id
         if evidence_span_id is not None and evidence_span_id not in evidence_by_id:
             raise IntegrityError(f"{label} references unknown evidence {evidence_span_id}")
+        if expression.anchor_raw_span is not None:
+            if not evidence_span_id or not expression.anchor_text:
+                raise IntegrityError(f"{label} has an ungrounded anchor")
+            start, end = expression.anchor_raw_span
+            doc = documents[evidence_by_id[evidence_span_id].document_id]
+            if (
+                start < 0
+                or end <= start
+                or end - start != len(expression.anchor_text)
+                or (
+                    not doc.metadata.get(_SANITIZED_METADATA_KEY)
+                    and doc.raw_text[start:end] != expression.anchor_text
+                )
+            ):
+                raise IntegrityError(f"{label} anchor does not match its document")
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

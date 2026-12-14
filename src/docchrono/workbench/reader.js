@@ -193,6 +193,14 @@ export async function readRecord(root, data, row, api, open, jump) {
       action("Link source", {action: "link", target: id, supersedes: old?.id})
     }
     append(actions)
+    for (const time of data.source_times) {
+      const span = data.spans[time.evidence_span_id]
+      if (span.document_id === id) {
+        append(facts([[words(time.time_role) + " time", time.original_text],
+          ["Precision", time.precision], ["Start", time.start], ["End", time.end],
+          ["Uncertainty", time.unresolved_reason], ["Characters", span.raw_start + "–" + span.raw_end]]))
+      }
+    }
     for (const key of source.abstentions) {
       append(el("h3", "Ambiguous passage"), passage(data, raw, data.spans[key], id))
     }

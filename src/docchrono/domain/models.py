@@ -581,6 +581,7 @@ class CaseData(FrozenModel):
     source_references: tuple[SourceReference, ...] = ()
     documents: tuple[Document, ...] = ()
     evidence_spans: tuple[EvidenceSpan, ...] = ()
+    source_times: tuple[TemporalExpression, ...] = ()
     mentions: tuple[Mention, ...] = ()
     claims: tuple[Claim, ...] = ()
     entities: tuple[Entity, ...] = ()

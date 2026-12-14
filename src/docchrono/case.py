@@ -19,6 +19,7 @@ from docchrono.domain import (
     ReviewDecision,
     ReviewItem,
     SourceReference,
+    TemporalExpression,
 )
 
 if TYPE_CHECKING:
@@ -79,6 +80,11 @@ class Case:
     @property
     def evidence_spans(self) -> tuple[EvidenceSpan, ...]:
         return self._data.evidence_spans
+
+    @property
+    def source_times(self) -> tuple[TemporalExpression, ...]:
+        """Document dates and expressions left unattached by the extractor."""
+        return self._data.source_times
 
     @property
     def mentions(self) -> tuple[Mention, ...]:

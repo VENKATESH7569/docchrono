@@ -159,11 +159,17 @@ class Pipeline:
             document_results=completed_results,
             review_items=review_items,
         )
+        attached = {stable_id("temporal", t) for claim in extraction.claims for t in claim.temporal}
         data = CaseData(
             config=self.config,
             source_references=ingestion.source_references,
             documents=ingestion.documents,
             evidence_spans=extraction.evidence_spans,
+            source_times=tuple(
+                t
+                for t in extraction.temporal_expressions
+                if stable_id("temporal", t) not in attached
+            ),
             mentions=extraction.mentions,
             claims=resolution.claims,
             entities=resolution.entities,

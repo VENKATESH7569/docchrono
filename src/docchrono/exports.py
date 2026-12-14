@@ -182,6 +182,24 @@ def _rows(case: Case, quotes: bool) -> Iterator[dict[str, str]]:
                 "flags": ", ".join(sorted(flags)),
                 "targets": " ".join(decision.target_ids) if decision else "",
             }
+    for time in case.source_times:
+        span = spans[time.evidence_span_id or ""]
+        yield {
+            "record": "source_time",
+            "document_id": span.document_id,
+            "sources": files[span.document_id],
+            "evidence_id": span.id,
+            "raw_start": str(span.raw_start),
+            "raw_end": str(span.raw_end),
+            "flags": time.time_role,
+            "original_time": time.original_text,
+            "start": time.start or "",
+            "end": time.end or "",
+            "precision": time.precision,
+            "timezone": time.timezone or time.source_offset or "",
+            "times": _json([time.model_dump(mode="json", exclude_none=True)]),
+            "quote": span.quote if quotes else "",
+        }
     for result in case.report.documents:
         failures = [f"{f.stage} {f.code}" for f in result.failures]
         yield {
