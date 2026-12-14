@@ -28,6 +28,28 @@ def test_installed_json_commands(tmp_path: Path) -> None:
     timeline = run_cli("timeline", saved)
     assert timeline.returncode == 0, timeline.stderr
     assert json.loads(timeline.stdout)[0]["sources"] == [source.name]
+    assert json.loads(timeline.stdout)[0]["interpretations"][0]["state"] == "automatic"
+    revised = tmp_path / "revised.json"
+    result = run_cli("revise", saved, source, "--output", revised)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["events"] == 1
+    assert json.loads(run_cli("diff", saved, revised).stdout)["changed"] is False
+    original = saved.read_bytes()
+    assert run_cli("revise", saved, source, "--output", saved).returncode == 1
+    assert saved.read_bytes() == original
+    for ext in ("html", "csv"):
+        destination = tmp_path / ("résumé." + ext)
+        describe = run_cli("export", saved, "--output", destination, "--preview")
+        assert describe.returncode == 0 and not destination.exists()
+        assert json.loads(describe.stdout)["quotes"] == "omitted"
+        result = run_cli("export", saved, "--output", destination, "--include-quotes")
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["quotes"] == "included"
+        assert b"Jordan Ellis approved Contract #428" in destination.read_bytes()
+        assert b"Jordan Ellis approved Contract #428." not in destination.read_bytes()
+        assert run_cli("export", saved, "--output", destination).returncode == 1
+    assert run_cli("export", saved, "--output", saved).returncode == 1
+    assert saved.read_bytes() == original
 
 
 def test_partial_and_strict_build(tmp_path: Path) -> None:

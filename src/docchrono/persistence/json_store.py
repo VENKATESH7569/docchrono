@@ -210,6 +210,7 @@ def save_case_data(
     path: str | os.PathLike[str],
     *,
     sanitized: bool = False,
+    exclusive: bool = False,
 ) -> Path:
     target = Path(path)
     parent = target.parent
@@ -229,8 +230,13 @@ def save_case_data(
             temporary.write(content)
             temporary.flush()
             os.fsync(temporary.fileno())
-        os.replace(temporary_path, target)
-        temporary_path = None
+        if exclusive:
+            os.link(temporary_path, target)
+        else:
+            os.replace(temporary_path, target)
+            temporary_path = None
+    except FileExistsError as error:
+        raise PersistenceError("output already exists, choose a new path") from error
     except OSError as error:
         raise PersistenceError(f"could not atomically save case to {target}") from error
     finally:
