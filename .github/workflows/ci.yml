@@ -20,7 +20,7 @@ jobs:
         include:
           - os: windows-latest
             python: "3.13"
-          - os: macos-latest
+          - os: macos-15
             python: "3.12"
     steps:
       - name: Check out source
