@@ -16,9 +16,12 @@ DEFAULT_DATASET = ROOT / "benchmarks" / "data" / "v1.json"
 
 
 def _revision() -> str | None:
+    source = Path(docchrono.__file__).resolve().parent
+    if source.parent.name != "src" or not (source.parents[1] / "pyproject.toml").is_file():
+        return None
     try:
         result = subprocess.run(
-            ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+            ["git", "-C", str(source), "rev-parse", "HEAD"],
             check=True,
             capture_output=True,
             text=True,

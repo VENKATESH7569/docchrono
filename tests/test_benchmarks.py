@@ -21,6 +21,13 @@ def _example() -> Dataset:
     return load_dataset(BENCHMARKS / "data" / "example.json")
 
 
+def test_published_case_scores_and_errors() -> None:
+    reference = json.loads((BENCHMARKS / "reports" / "0.2.0a1.json").read_bytes())
+    current = evaluate(load_dataset(DEFAULT_DATASET))
+    for key in ("dataset_sha256", "annotation_status", "cases", "metrics"):
+        assert current[key] == reference[key], f"Review and explain changes to {key}"
+
+
 def _claim(id_: str, predicate: str = "PAID") -> Claim:
     return Claim(
         id=id_,
