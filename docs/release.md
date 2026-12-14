@@ -18,7 +18,7 @@ Only a maintainer publishes a release. An open PR, a passing build or a version 
    false merges, false splits and date errors. Preserve the preceding baseline. Include
    limitations, migration instructions and consented acknowledgments in the release notes.
 4. Verify the exact commit has a successful `main` push run of [CI](../.github/workflows/ci.yml).
-   It covers CPython 3.11–3.13, Windows, macOS, Linux, migration, packaging, browser review
+   It covers CPython 3.11–3.13, Windows, Intel macOS, Linux, migration, packaging, browser review
    and a resolved dependency audit. Investigate any failed, missing or skipped required check.
 
 In a clean checkout with the [development environment](../CONTRIBUTING.md#development-setup)
