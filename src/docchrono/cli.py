@@ -61,6 +61,12 @@ def _parser() -> argparse.ArgumentParser:
     export.add_argument("--preview", action="store_true", help="describe fields without writing")
     export.add_argument("--json", action="store_true", help="print the disclosure summary as JSON")
 
+    review = commands.add_parser("review", help="open a private local review workbench")
+    review.add_argument("case", type=Path)
+    review.add_argument("-o", "--output", type=Path, help="new case file for reviewed changes")
+    review.add_argument("--previous", type=Path, help="saved case for the comparison view")
+    review.add_argument("--no-browser", action="store_true", help="only print the private URL")
+
     return parser
 
 
@@ -171,6 +177,23 @@ def _export(case: Case, output: Path, *, quotes: bool, dry_run: bool, as_json: b
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "review":
+            import webbrowser
+
+            from docchrono.workbench import Workbench
+
+            try:
+                with Workbench(args.case, output=args.output, previous=args.previous) as server:
+                    print("Private review link (keep local). Stop with Ctrl+C.", flush=True)
+                    print(server.url, flush=True)
+                    if not args.no_browser:
+                        webbrowser.open(server.url)
+                    server.serve_forever()
+            except KeyboardInterrupt:
+                return 0
+            except OSError as error:
+                raise PersistenceError("could not start the local workbench") from error
+            return 0
         if args.command == "revise":
             parent = Case.load(args.case)
             fresh = Case.build(args.sources, config=parent.config, strict=args.strict)
