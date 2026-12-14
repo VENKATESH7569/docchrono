@@ -42,9 +42,9 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _summary(case: Case) -> dict[str, object]:
-    failures = len(case.report.failures) + sum(
-        len(result.failures) for result in case.report.documents
-    )
+    failures = list(case.report.failures)
+    for result in case.report.documents:
+        failures.extend(result.failures)
     return {
         "complete": case.report.complete,
         "documents": len(case.documents),
@@ -53,8 +53,9 @@ def _summary(case: Case) -> dict[str, object]:
         "claims": len(case.claims),
         "events": len(case.events),
         "relationships": len(case.relationships),
-        "review_items": len(case.review_items),
-        "document_failures": failures,
+        "review_items": len(case.review.pending),
+        "document_failures": len(failures),
+        "failures": [{"code": failure.code, "stage": failure.stage} for failure in failures],
     }
 
 
@@ -103,7 +104,6 @@ def _print_timeline(case: Case, *, as_json: bool) -> None:
         print(
             json.dumps(
                 [_timeline_record(case, event) for event in events],
-                ensure_ascii=False,
                 sort_keys=True,
             )
         )
@@ -125,7 +125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             case = Case.build(args.sources, strict=args.strict)
             if args.output is not None:
                 saved = case.save(args.output)
-                print(f"Saved: {saved}")
+                print(f"Saved: {saved}", file=sys.stderr if args.json else sys.stdout)
             _print_summary(case, as_json=args.json)
             return 0 if case.report.complete else 2
         if args.command == "inspect":
