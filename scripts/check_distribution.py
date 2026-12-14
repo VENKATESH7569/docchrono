@@ -42,8 +42,8 @@ def main() -> int:
     if len(wheels) != 1 or len(sdists) != 1:
         print("expected exactly one DocChrono wheel and one source distribution", file=sys.stderr)
         return 1
-    wheel_missing = REQUIRED_PACKAGE_FILES - _wheel_files(wheels[0])
     wheel_files = _wheel_files(wheels[0])
+    wheel_missing = REQUIRED_PACKAGE_FILES - wheel_files
     required_license_names = {"LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.md"}
     wheel_license_names = {
         PurePosixPath(name).name for name in wheel_files if ".dist-info/licenses/" in name
@@ -52,6 +52,12 @@ def main() -> int:
     sdist_files = _sdist_files(sdists[0])
     sdist_required = {
         "README.md",
+        "ROADMAP.md",
+        "SECURITY.md",
+        "GOVERNANCE.md",
+        "CODE_OF_CONDUCT.md",
+        "MAINTAINERS.md",
+        "examples/contract-review/README.md",
         "LICENSE",
         "NOTICE",
         "pyproject.toml",
@@ -63,6 +69,9 @@ def main() -> int:
         "examples/custom-loader/run.py",
         "examples/custom-extractor/run.py",
         "benchmarks/data/v1.json",
+        "benchmarks/constraints-py312.txt",
+        "benchmarks/reports/0.2.0a1.json",
+        "benchmarks/reports/baseline-0.1.0.json",
         "benchmarks/scorer/__main__.py",
         "docs/supported-behavior.md",
         "docs/images/contract-review.png",
