@@ -1,4 +1,5 @@
 name: Dataset proposal
+labels: ["type:benchmark"]
 description: Propose a synthetic or redistributable evaluation fixture.
 body:
   - type: markdown
@@ -27,3 +28,10 @@ body:
       description: Describe the expected findings and any ambiguity or missing information.
     validations:
       required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Safe to share
+      options:
+        - label: I have permission to share these details and removed personal, confidential and security-sensitive information.
+          required: true

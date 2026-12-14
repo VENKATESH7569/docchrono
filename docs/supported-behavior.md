@@ -43,10 +43,36 @@ The extractor checks complete `reference_datetime` and `document_datetime` value
 
 Offset-free clock times require an explicit case timezone. The extractor preserves the source offset when present. Its calendar intervals retain their original day, month, or year precision. Overlap leaves ordering open. See the decision on [temporal uncertainty](adr/0008-temporal-uncertainty.md).
 
+## Completeness, failures and uncertainty
+
+The standard pipeline uses a local English spaCy tokenizer and finite rules. It makes no
+automatic model download. Installing packages can use the network. An explicitly supplied
+model can change results. An optional Python adapter runs as trusted code and can access
+files and the network. Check the build manifest when reproducing a result.
+
+An extraction score ranks proposals under a specific rule. It has no calibrated probability
+meaning. Thresholds can retain a candidate or include it automatically. A later decision can
+change inclusion. Check `case.review.status(claim.id)` for the basis and
+`case.report.documents` for processing results.
+
+| Document result | What to do |
+| --- | --- |
+| `events` | Inspect proposed event claims and the passages they cite. Some actions may be missing. |
+| `no_events` | The rules found no event claims. Check for unsupported phrases such as “The balance cleared.” |
+| `ambiguous` | Check the skipped passages, unresolved times, candidate events and modality. |
+| `failed` | Read the processing stage and failure code. Keep the failure visible in any chronology. |
+
+Unsupported types such as spreadsheets or Outlook MSG files can yield `UNSUPPORTED_FORMAT`.
+Image-only PDF pages can require OCR. Encrypted or damaged inputs can return `ENCRYPTED`,
+`OCR_REQUIRED` or `MALFORMED` as applicable. A budget can stop work with `LIMIT_EXCEEDED`.
+A non-strict build can preserve useful documents and set `complete` to false. Strict mode
+raises `BuildFailed`. Discovery failures can also appear on the overall report.
+Check both report levels or the [CLI summary](getting-started.md#read-results-in-a-script).
+
 ## Verification
 
 The offline fixtures run through the standard extractor and check published claims and source spans.
 
 ```sh
-python -m pytest tests/extraction
+python -m pytest tests/extraction tests/integration/test_formats_and_failures.py tests/test_source_times.py
 ```

@@ -1,4 +1,5 @@
 name: Bug report
+labels: ["type:bug"]
 description: Report reproducible behavior in DocChrono.
 body:
   - type: markdown
@@ -34,3 +35,10 @@ body:
       description: Include the exit code and relevant sanitized output, if available.
     validations:
       required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Safe to share
+      options:
+        - label: I have permission to share these details and removed personal, confidential and security-sensitive information.
+          required: true

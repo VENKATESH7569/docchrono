@@ -4,6 +4,13 @@ DocChrono welcomes focused bug fixes, tests, documentation, and deterministic ex
 Follow the [first contribution guide](docs/contributing/first-contribution.md) to run a
 synthetic case and add a focused extraction test.
 
+Start with a [ready issue](https://github.com/docchrono/docchrono/issues?q=is%3Aopen+is%3Aissue+label%3Aready).
+Comment before starting so others can coordinate. You can [document a regression](docs/contributing/adding-a-regression-fixture.md),
+[check an annotation](benchmarks/annotation-guide.md), [try the review workflow](docs/pilot.md),
+or test a custom [loader](docs/contributing/adding-a-loader.md) or
+[extractor](docs/contributing/adding-an-extractor.md). The [architecture tour](docs/contributing/architecture-tour.md)
+follows one passage through the project.
+
 ## Development setup
 
 Fork and clone the repository, then run these commands from the checkout root.
@@ -49,6 +56,20 @@ $repoPython = ".\.venv\Scripts\python.exe"
 & $repoPython -m build
 & $repoPython -m twine check --strict "dist/*"
 ```
+
+For a browser change, install the optional test runner and Chromium in the same environment.
+Use `.venv/bin/python` or `.\.venv\Scripts\python.exe` for `python` if the environment is inactive.
+Browser installation uses the network. The test uses local synthetic records.
+
+```sh
+python -m pip install playwright==1.64.1
+python -m playwright install chromium --only-shell
+python -I scripts/check_workbench.py
+```
+
+For a rule change, compare the [per-case errors](benchmarks/reports/) before and after.
+Explain any trade-off before updating the versioned result. The release checklist includes
+[package inspection and isolated tests](docs/release.md).
 
 ## Propose a change
 
