@@ -1,5 +1,3 @@
-"""Run the installed console script, including on a wheel-only CI interpreter."""
-
 import json
 import subprocess
 import sysconfig

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,8 +9,8 @@ from unicodedata import normalize
 
 from docchrono import Case
 from docchrono.domain import Claim, ClaimKind, Document, DocumentFailureCode, EvidenceSpan
-from docchrono.domain.ids import stable_id
 from docchrono.errors import BuildFailed
+from docchrono.ingestion import Ingestor
 
 from .fixtures import FixtureCase, GoldEvent
 
@@ -274,24 +273,23 @@ def _attributes(
         )
 
 
-def _build(paths: list[Path]) -> tuple[Case | None, BuildFailed | None]:
-    try:
-        return Case.build(paths), None
-    except BuildFailed as error:
-        return None, error
-
-
 def run_case(fixture: FixtureCase) -> CaseScore:
     score = CaseScore()
     with TemporaryDirectory(prefix="docchrono-bench-") as folder:
         paths = [Path(folder, source.filename) for source in fixture.sources]
         for path, source in zip(paths, fixture.sources, strict=True):
             path.write_bytes(source.text.encode("utf-8"))
-        case, failure = _build(paths)
+        try:
+            case = Case.build(paths)
+            report = case.report
+            references = case.source_references
+        except BuildFailed as error:
+            case = None
+            report = error.report
+            references = Ingestor().ingest(paths).source_references
 
+    ids = {ref.filename: ref.id for ref in references}
     if case is not None:
-        report = case.report
-        ids = {ref.filename: ref.id for ref in case.source_references}
         if report.failures:
             score.errors.append(
                 {
@@ -300,15 +298,6 @@ def run_case(fixture: FixtureCase) -> CaseScore:
                 }
             )
     else:
-        assert failure is not None
-        report = failure.report
-        # A BuildFailed report carries source IDs but lacks the source references.
-        ids = {
-            path.name: stable_id(
-                "src", path.resolve().as_posix(), sha256(source.text.encode("utf-8")).hexdigest()
-            )
-            for path, source in zip(paths, fixture.sources, strict=True)
-        }
         score.errors.append(
             {
                 "kind": "case_build_failed",

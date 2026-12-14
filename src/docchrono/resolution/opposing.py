@@ -29,7 +29,6 @@ def opposing_items(
     limit: int,
     separate: set[frozenset[str]] | None = None,
 ) -> tuple[ReviewItem, ...]:
-    """Propose a comparison only for matching roles, scope and asserted accounts."""
     observations = {m.id: m for m in mentions if m.accepted}
     groups: dict[tuple[str, ...], dict[Polarity, list[Claim]]] = defaultdict(
         lambda: defaultdict(list)

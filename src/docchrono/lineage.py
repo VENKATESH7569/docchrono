@@ -1,5 +1,3 @@
-"""Explain differences separately from the stricter rules for carrying decisions."""
-
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -44,6 +42,8 @@ def _fingerprints(data: CaseData) -> dict[str, str]:
         record(doc.id, doc.model_dump(mode="json", exclude={"source_reference_ids"}))
     for span in data.evidence_spans:
         record(span.id, span, [span.document_id])
+    for time in data.source_times:
+        record(stable_id("time", time), time, [time.evidence_span_id or ""])
     for mention in data.mentions:
         record(mention.id, mention, [mention.evidence_span_id])
     for entity in data.entities:
