@@ -331,6 +331,21 @@ def validate_case_data(data: CaseData, *, sanitized: bool | None = None) -> None
     _require_unique_ids("review item", data.review_items)
     _require_unique_ids("build report review item", data.report.review_items)
     _require_unique_ids("review decision", data.review_decisions)
+    if (data.lineage or data.transfers) and not data.parent_revision:
+        raise IntegrityError("lineage and transfers require a parent revision")
+    prior = {t.previous_decision_id for t in data.transfers}
+    if len(prior) != len(data.transfers):
+        raise IntegrityError("duplicated previous decision")
+    decisions = {d.id: d for d in data.review_decisions}
+    for transfer in data.transfers:
+        if transfer.decision_id is not None:
+            decision = decisions.get(transfer.decision_id)
+            if (
+                decision is None
+                or decision.action != transfer.action
+                or decision.target_ids != transfer.previous_targets
+            ):
+                raise IntegrityError("inconsistent decision transfer")
 
     source_by_id = {source.id: source for source in data.source_references}
     document_by_id = {document.id: document for document in data.documents}

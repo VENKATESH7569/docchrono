@@ -30,6 +30,7 @@ from docchrono.extraction.contracts import (
     ResolutionCandidate,
     ResolutionResult,
 )
+from docchrono.resolution.opposing import opposing_items, overlap
 
 _STRUCTURED_IDENTIFIER = re.compile(
     r"^(?P<scheme>email|case|contract|invoice|payment|account|claim|order):(?P<value>.+)$",
@@ -168,6 +169,11 @@ class EntityResolver:
             for claim in sorted(extraction.claims, key=lambda item: item.id)
         )
         events, relationships = self.derive_views(resolved_claims)
+        review_items.extend(
+            opposing_items(
+                resolved_claims, tuple(mentions), limit=effective_config.max_resolution_candidates
+            )
+        )
         return ResolutionResult(
             entities=tuple(sorted(entities, key=lambda item: item.id)),
             claims=resolved_claims,
@@ -467,7 +473,11 @@ class EntityResolver:
                 type=predicate,
                 supporting_claim_ids=tuple(sorted(claim.id for claim in support_claims)),
                 opposing_claim_ids=tuple(
-                    sorted(claim.id for claim in opposing.get((source, target, predicate), ()))
+                    sorted(
+                        claim.id
+                        for claim in opposing.get((source, target, predicate), ())
+                        if any(overlap(claim, support) for support in support_claims)
+                    )
                 ),
                 score=max(claim.score for claim in support_claims),
             )

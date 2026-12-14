@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Generic, TypeVar, cast, overload
 
 from docchrono.domain import CaseData, EvidenceSpan, ReviewAction, ReviewDecision, ReviewItem
@@ -220,11 +220,38 @@ class ReviewBook(Generic[SnapshotT]):
             return item.target_ids[0]
         return target_id
 
+    def _decision(
+        self,
+        action: ReviewAction,
+        targets: Iterable[str],
+        *,
+        payload: Mapping[str, object] | None = None,
+        reason: str | None = None,
+        supersedes: str | None = None,
+    ) -> ReviewDecision:
+        decision = create_decision(
+            action, targets, payload=payload, reason=reason, supersedes=supersedes
+        )
+        for previous in self.decisions[self._data.historical_decisions :]:
+            if previous.supersedes == decision.id and previous.action in {
+                ReviewAction.RETRACT,
+                ReviewAction.UNMERGE_ENTITY,
+                ReviewAction.UNGROUP_EVENT,
+            }:
+                decision = create_decision(
+                    action,
+                    decision.target_ids,
+                    reason=reason,
+                    supersedes=supersedes,
+                    payload={**(payload or {}), "after_undo": previous.id},
+                )
+        return decision
+
     def keep_separate(self, item_id: str, *, reason: str | None = None) -> ReviewDecision:
-        return create_decision(ReviewAction.KEEP_SEPARATE, (item_id,), reason=reason)
+        return self._decision(ReviewAction.KEEP_SEPARATE, (item_id,), reason=reason)
 
     def undo(self, decision_id: str, *, reason: str | None = None) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.RETRACT, (decision_id,), supersedes=decision_id, reason=reason
         )
 
@@ -235,7 +262,7 @@ class ReviewBook(Generic[SnapshotT]):
         return ExtractionEngine.raw_evidence(document, start, end)
 
     def add_claim(self, draft: ClaimDraft, *, reason: str | None = None) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.ADD_CLAIM,
             (draft.span.document_id,),
             payload={"drafts": [draft.model_dump(mode="json")]},
@@ -250,7 +277,7 @@ class ReviewBook(Generic[SnapshotT]):
         reason: str | None = None,
     ) -> ReviewDecision:
         items = (replacement,) if isinstance(replacement, ClaimDraft) else tuple(replacement)
-        return create_decision(
+        return self._decision(
             ReviewAction.CORRECT_CLAIM,
             (claim_id,),
             payload={"drafts": [d.model_dump(mode="json") for d in items]},
@@ -258,7 +285,7 @@ class ReviewBook(Generic[SnapshotT]):
         )
 
     def note(self, target_id: str, text: str) -> ReviewDecision:
-        return create_decision(ReviewAction.NOTE, (target_id,), payload={"text": text})
+        return self._decision(ReviewAction.NOTE, (target_id,), payload={"text": text})
 
     def assess(
         self,
@@ -268,7 +295,7 @@ class ReviewBook(Generic[SnapshotT]):
         reason: str | None = None,
         supersedes: str | None = None,
     ) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.ASSESS_CONFLICT,
             (item_id,),
             payload={"assessment": assessment},
@@ -285,7 +312,7 @@ class ReviewBook(Generic[SnapshotT]):
         reason: str | None = None,
         supersedes: str | None = None,
     ) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.LINK_SOURCES,
             (document_id,),
             payload={"earlier": earlier_id, "relation": relation},
@@ -296,7 +323,7 @@ class ReviewBook(Generic[SnapshotT]):
     def acknowledge(self, previous_decision_id: str, *, reason: str) -> ReviewDecision:
         if not reason.strip():
             raise ReviewDecisionError("explain the outcome of revalidation")
-        return create_decision(ReviewAction.ACKNOWLEDGE, (previous_decision_id,), reason=reason)
+        return self._decision(ReviewAction.ACKNOWLEDGE, (previous_decision_id,), reason=reason)
 
     def accept(
         self,
@@ -305,7 +332,7 @@ class ReviewBook(Generic[SnapshotT]):
         reason: str | None = None,
         supersedes: str | None = None,
     ) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.ACCEPT,
             (self._record_id(target_id),),
             reason=reason,
@@ -319,7 +346,7 @@ class ReviewBook(Generic[SnapshotT]):
         reason: str | None = None,
         supersedes: str | None = None,
     ) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.REJECT,
             (self._record_id(target_id),),
             reason=reason,
@@ -337,7 +364,7 @@ class ReviewBook(Generic[SnapshotT]):
         targets = tuple(sorted(set(entity_ids)))
         if len(targets) < 2:
             raise ReviewDecisionError("merging entities requires at least two entity ids")
-        return create_decision(
+        return self._decision(
             ReviewAction.MERGE_ENTITIES,
             targets,
             payload={"canonical_name": canonical_name},
@@ -352,7 +379,7 @@ class ReviewBook(Generic[SnapshotT]):
         supersedes: str,
         reason: str | None = None,
     ) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.UNMERGE_ENTITY,
             (entity_id,),
             reason=reason,
@@ -369,7 +396,7 @@ class ReviewBook(Generic[SnapshotT]):
     ) -> ReviewDecision:
         if not canonical_name.strip():
             raise ReviewDecisionError("canonical name must not be blank")
-        return create_decision(
+        return self._decision(
             ReviewAction.SET_CANONICAL_NAME,
             (entity_id,),
             payload={"canonical_name": canonical_name},
@@ -387,7 +414,7 @@ class ReviewBook(Generic[SnapshotT]):
         targets = tuple(sorted(set(event_ids)))
         if len(targets) < 2:
             raise ReviewDecisionError("grouping events requires at least two event ids")
-        return create_decision(
+        return self._decision(
             ReviewAction.GROUP_EVENTS,
             targets,
             reason=reason,
@@ -401,7 +428,7 @@ class ReviewBook(Generic[SnapshotT]):
         supersedes: str,
         reason: str | None = None,
     ) -> ReviewDecision:
-        return create_decision(
+        return self._decision(
             ReviewAction.UNGROUP_EVENT,
             (event_id,),
             reason=reason,

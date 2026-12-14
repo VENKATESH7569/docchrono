@@ -18,6 +18,7 @@ from docchrono.domain.ids import stable_id
 from docchrono.errors import ReviewDecisionError
 from docchrono.extraction import ExtractionResult
 from docchrono.resolution import EntityResolver
+from docchrono.resolution.opposing import opposing_items
 from docchrono.review.decisions import expected_decision_id
 from docchrono.review.interpretation import apply_interpretation
 
@@ -306,7 +307,25 @@ def _project(base: CaseData, decisions: tuple[ReviewDecision, ...]) -> CaseData:
             data = _group_events(data, d)
         if d.action == ReviewAction.NOTE and d.target_ids[0] not in _all_record_ids(data):
             stale.add(d.id)
-    return data.model_copy(update={"stale_decisions": tuple(sorted(stale))})
+    opposing = opposing_items(
+        data.claims,
+        data.mentions,
+        limit=data.config.max_resolution_candidates,
+        separate={frozenset(pair) for pair in constraints},
+    )
+    retained = tuple(i for i in data.review_items if i.kind != "opposing_claims")
+    current_ids = {item.id for item in opposing}
+    stale.update(
+        d.id
+        for d in decisions
+        if d.action == ReviewAction.ASSESS_CONFLICT and d.target_ids[0] not in current_ids
+    )
+    return data.model_copy(
+        update={
+            "stale_decisions": tuple(sorted(stale)),
+            "review_items": _unique_records((*retained, *opposing)),
+        }
+    )
 
 
 def merged_entity_id(target_ids: Iterable[str]) -> str:

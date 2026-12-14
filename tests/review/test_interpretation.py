@@ -116,6 +116,23 @@ def test_reject_undo_and_direct_target_conflicts(case: Case) -> None:
         restored.review.apply(restored.review.undo("nonexistent"))
 
 
+def test_repeating_after_undo_is_a_new_action_but_delivery_is_idempotent(
+    case: Case, tmp_path: Path
+) -> None:
+    target = case.claims[0].id
+    actions: set[str] = set()
+    for _ in range(3):
+        decision = case.review.reject(target)
+        assert decision.id not in actions
+        actions.add(decision.id)
+        case = case.review.apply(decision)
+        assert case.review.status(target).state == "rejected"
+        assert case.review.apply(decision).data == case.data
+        case = case.review.apply(case.review.undo(decision.id))
+        assert case.review.status(target).state == "automatic"
+    assert Case.load(case.save(tmp_path / "rounds.json")).data == case.data
+
+
 def test_selection_and_temporal_validation(case: Case, tmp_path: Path) -> None:
     document = case.documents[0]
     for start, end in ((-1, 3), (5, 5), (1, 10000)):

@@ -22,6 +22,7 @@ from docchrono.domain import (
 )
 
 if TYPE_CHECKING:
+    from docchrono.lineage import CaseDifference
     from docchrono.review import ReviewBook
     from docchrono.views import EvidenceGraph, Timeline
 
@@ -132,6 +133,23 @@ class Case:
         from docchrono.review import ReviewBook
 
         return ReviewBook(self._data, case_factory=type(self)._from_data)
+
+    @property
+    def revision_id(self) -> str:
+        from docchrono.lineage import revision_id
+
+        return revision_id(self.data)
+
+    def diff(self, newer: Case) -> CaseDifference:
+        from docchrono.lineage import compare
+
+        return compare(self.data, newer.data)
+
+    def revise(self, fresh: Case) -> Case:
+        """Transfer unchanged decisions to a fresh build and flag the rest."""
+        from docchrono.lineage import revise
+
+        return Case(revise(self.data, fresh.data))
 
     def evidence(
         self,
