@@ -225,8 +225,8 @@ class TemporalNormalizer:
                 if left is not None and right is not None and left <= right:
                     return TemporalExpression(
                         original_text=original,
-                        start=self._iso(left, TemporalPrecision.DAY),
-                        end=self._iso(right, TemporalPrecision.DAY),
+                        start=left.date().isoformat(),
+                        end=right.date().isoformat(),
                         precision=TemporalPrecision.RANGE,
                         resolved=True,
                     )
@@ -264,7 +264,7 @@ class TemporalNormalizer:
             "month": TemporalPrecision.MONTH,
             "year": TemporalPrecision.YEAR,
         }[kind]
-        start, end = self._bounds(parsed, precision)
+        start, end = self.calendar_bounds(parsed.date(), precision)
         return TemporalExpression(
             original_text=original,
             start=start,
@@ -391,7 +391,7 @@ class TemporalNormalizer:
         return date(year, month, min(value.day, calendar.monthrange(year, month)[1]))
 
     @staticmethod
-    def _bounds(value: datetime, precision: TemporalPrecision) -> tuple[str, str]:
+    def calendar_bounds(value: date, precision: TemporalPrecision) -> tuple[str, str]:
         if precision == TemporalPrecision.YEAR:
             return date(value.year, 1, 1).isoformat(), date(value.year, 12, 31).isoformat()
         if precision == TemporalPrecision.MONTH:
@@ -399,11 +399,4 @@ class TemporalNormalizer:
             return date(value.year, value.month, 1).isoformat(), date(
                 value.year, value.month, last
             ).isoformat()
-        rendered = TemporalNormalizer._iso(value, precision)
-        return rendered, rendered
-
-    @staticmethod
-    def _iso(value: datetime, precision: TemporalPrecision) -> str:
-        if precision == TemporalPrecision.INSTANT:
-            return value.isoformat()
-        return value.date().isoformat()
+        return value.isoformat(), value.isoformat()

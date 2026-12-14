@@ -62,3 +62,39 @@ def test_copies_and_explicit_revisions_keep_original_claims(tmp_path: Path) -> N
         linked.review.apply(linked.review.link_sources(earlier.id, later.id, "quoted_from"))
     with pytest.raises(ReviewDecisionError):
         case.review.apply(case.review.link_sources(earlier.id, "absent", "forwarded_from"))
+
+
+def test_undo_cannot_restore_a_source_cycle(tmp_path: Path) -> None:
+    for index in range(3):
+        (tmp_path / f"{index}.txt").write_text(f"Version {index}.", encoding="utf-8")
+    case = Case.build(tmp_path)
+    a, b, c = (d.id for d in case.documents)
+    original = case.review.link_sources(a, b, "revision_of")
+    linked = case.review.apply(original)
+    replacement = linked.review.link_sources(a, c, "revision_of", supersedes=original.id)
+    revised = linked.review.apply(replacement)
+    result = revised.review.apply(revised.review.link_sources(b, a, "quoted_from"))
+    with pytest.raises(ReviewDecisionError, match="cycle"):
+        result.review.apply(result.review.undo(replacement.id))
+
+
+def test_clock_offsets_control_order_and_opposition(tmp_path: Path) -> None:
+    for name, action, clock in (
+        ("early", "approved", "2026-03-05T00:15:00+02:00"),
+        ("same", "did not approve", "2026-03-04T22:15:00Z"),
+        ("later", "approved", "2026-03-04T23:00:00-05:00"),
+    ):
+        (tmp_path / f"{name}.txt").write_text(
+            f"Jordan Ellis {action} Contract #428 on {clock}.", encoding="utf-8"
+        )
+    case = Case.build(tmp_path)
+    assert len(case.claims) == 3
+    (pair,) = [item for item in case.review.pending if item.kind == "opposing_claims"]
+    assert {case.evidence(i)[0].quote.split(" on ")[1] for i in pair.target_ids} == {
+        "2026-03-05T00:15:00+02:00",
+        "2026-03-04T22:15:00Z",
+    }
+    assert [e.temporal[0].start for e in case.timeline] == [
+        "2026-03-05T00:15:00+02:00",
+        "2026-03-04T23:00:00-05:00",
+    ]

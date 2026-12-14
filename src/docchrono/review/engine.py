@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from graphlib import CycleError, TopologicalSorter
 from typing import Protocol, TypeVar
 
 from docchrono.domain import (
@@ -63,7 +64,7 @@ class ReviewEngine:
         base = current.review_base or current
         log = (*current.review_decisions, decision)
         active = self.effective_decisions(log[base.historical_decisions :])
-        _validate_subject(current, decision)
+        _validate_subject(current, decision, active)
         result = _project(base, active)
         if decision.id in result.stale_decisions:
             raise ReviewDecisionError("the target is no longer available for review")
@@ -149,16 +150,16 @@ def _validate_undo(decision: ReviewDecision, prior: ReviewDecision) -> None:
         raise ReviewDecisionError("undo must identify the decision and its resulting record")
 
 
-def _validate_subject(data: CaseData, decision: ReviewDecision) -> None:
+def _validate_subject(
+    data: CaseData, decision: ReviewDecision, active: tuple[ReviewDecision, ...]
+) -> None:
     target = decision.target_ids[0]
     action = decision.action
     if action in _INCLUSION:
-        affected = _inclusion_ids(data, target)
+        if any(item.id == target for item in data.review_items):
+            raise ReviewDecisionError("use a claim or mention ID for inclusion decisions")
         if any(
-            d.action == ReviewAction.CORRECT_CLAIM and d.target_ids[0] in affected
-            for d in ReviewEngine().effective_decisions(
-                data.review_decisions[data.historical_decisions :]
-            )
+            d.action == ReviewAction.CORRECT_CLAIM and d.target_ids[0] == target for d in active
         ):
             raise ReviewDecisionError("review the current replacement or withdraw its correction")
     elif action == ReviewAction.KEEP_SEPARATE:
@@ -195,20 +196,6 @@ def _validate_source_link(data: CaseData, decision: ReviewDecision) -> None:
         "independent",
     ):
         raise ReviewDecisionError("unknown source relationship")
-    links = {
-        d.target_ids[0]: d.payload["earlier"]
-        for d in ReviewEngine().effective_decisions(
-            data.review_decisions[data.historical_decisions :]
-        )
-        if d.action == ReviewAction.LINK_SOURCES and d.payload.get("relation") != "independent"
-    }
-    previous = earlier
-    while previous in links:
-        if previous == newer:
-            raise ReviewDecisionError("source relationship cycle")
-        previous = str(links[previous])
-    if previous == newer:
-        raise ReviewDecisionError("source relationship cycle")
 
 
 def _find_item(data: CaseData, target: str, kind: str) -> ReviewItem:
@@ -218,23 +205,13 @@ def _find_item(data: CaseData, target: str, kind: str) -> ReviewItem:
     raise ReviewDecisionError(f"unknown {kind} item")
 
 
-def _inclusion_ids(data: CaseData, target: str) -> set[str]:
-    item = next((i for i in data.review_items if i.id == target), None)
-    if item and item.kind == "entity_merge_candidate":
-        raise ReviewDecisionError("use merge_entities or keep_separate for identity review")
-    if item and item.kind == "opposing_claims":
-        raise ReviewDecisionError("assess the two claims in context")
-    subjects = set(item.target_ids) if item else {target}
-    if not subjects <= ({c.id for c in data.claims} | {m.id for m in data.mentions}):
-        raise ReviewDecisionError("unknown accept/reject target")
-    return subjects
-
-
 def _project(base: CaseData, decisions: tuple[ReviewDecision, ...]) -> CaseData:
     data = base
     stale: set[str] = set()
     included: dict[str, bool] = {}
     corrected: set[str] = set()
+    subjects = {c.id for c in data.claims} | {m.id for m in data.mentions}
+    links: TopologicalSorter[str] = TopologicalSorter()
     for d in decisions:
         if d.action in _MANUAL:
             if d.action == ReviewAction.CORRECT_CLAIM:
@@ -243,14 +220,19 @@ def _project(base: CaseData, decisions: tuple[ReviewDecision, ...]) -> CaseData:
                     continue
                 corrected.add(d.target_ids[0])
             data = apply_interpretation(data, d)
+            subjects.update(c.id for c in data.claims)
         elif d.action in _INCLUSION:
-            try:
-                targets = _inclusion_ids(data, d.target_ids[0])
-            except ReviewDecisionError:
+            target = d.target_ids[0]
+            if target not in subjects:
                 stale.add(d.id)
                 continue
-            for identifier in targets:
-                included[identifier] = d.action == ReviewAction.ACCEPT
+            included[target] = d.action == ReviewAction.ACCEPT
+        elif d.action == ReviewAction.LINK_SOURCES and d.payload["relation"] != "independent":
+            links.add(d.target_ids[0], str(d.payload["earlier"]))
+    try:
+        links.prepare()
+    except CycleError as error:
+        raise ReviewDecisionError("source relationship cycle") from error
 
     mentions = tuple(
         m.model_copy(update={"accepted": included[m.id]}) if m.id in included else m

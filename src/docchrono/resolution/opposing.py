@@ -3,23 +3,24 @@ from __future__ import annotations
 from collections import defaultdict
 from itertools import product
 
-from docchrono.domain import Claim, Mention, Modality, Polarity, ReviewItem
+from docchrono.domain import Claim, Mention, Modality, Polarity, ReviewItem, TemporalPrecision
 from docchrono.domain.ids import stable_id
+from docchrono.domain.models import ordered_time
 from docchrono.errors import ResourceLimitError
 
 
 def overlap(left: Claim, right: Claim) -> bool:
     if not left.temporal or not right.temporal:
         return True
-    return any(
-        a.resolved
-        and b.resolved
-        and a.start
-        and b.start
-        and a.start <= (b.end or b.start)
-        and b.start <= (a.end or a.start)
-        for a, b in product(left.temporal, right.temporal)
-    )
+    for a, b in product(left.temporal, right.temporal):
+        if not a.resolved or not b.resolved or not a.start or not b.start:
+            continue
+        if a.precision == b.precision == TemporalPrecision.INSTANT:
+            if ordered_time(a.start) == ordered_time(b.start):
+                return True
+        elif a.start[:10] <= (b.end or b.start)[:10] and b.start[:10] <= (a.end or a.start)[:10]:
+            return True
+    return False
 
 
 def opposing_items(

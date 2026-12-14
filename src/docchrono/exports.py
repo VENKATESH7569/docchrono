@@ -13,6 +13,7 @@ from pathlib import PureWindowsPath
 
 from docchrono.case import Case
 from docchrono.domain import Claim, ReviewAction, ReviewItem
+from docchrono.domain.models import ordered_time
 
 _FIELDS = [
     "record",
@@ -88,7 +89,9 @@ def _display(value: int | None) -> str:
 
 def ordered_claims(case: Case) -> list[Claim]:
     def order(claim: Claim) -> tuple[bool, str, str]:
-        start = min((t.start for t in claim.temporal if t.resolved and t.start), default="")
+        start = min(
+            (ordered_time(t.start) for t in claim.temporal if t.resolved and t.start), default=""
+        )
         return (not start, start, claim.id)
 
     return sorted(case.claims, key=order)

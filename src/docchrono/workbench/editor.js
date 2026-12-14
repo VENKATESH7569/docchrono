@@ -149,6 +149,7 @@ function dates(root, original) {
     const start = field(inputs, "Start", time.start || "")
     const end = field(inputs, "End", time.end || "")
     start.placeholder = end.placeholder = "YYYY-MM-DD"
+    row.append(element("p", "Use the first and last dates of a month, year or range. For an instant, enter a clock time with its offset, such as 2026-03-05T09:00:00-05:00.", "muted"))
     const zone = field(row, "Time zone or offset", time.timezone || time.source_offset || "")
     row.append(button("Remove date", () => {
       rows.delete(row)

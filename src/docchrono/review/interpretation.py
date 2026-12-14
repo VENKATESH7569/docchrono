@@ -22,6 +22,7 @@ from docchrono.domain.ids import stable_id
 from docchrono.domain.models import FrozenModel
 from docchrono.errors import ReviewDecisionError
 from docchrono.extraction import ExtractionEngine
+from docchrono.extraction.temporal import TemporalNormalizer
 
 
 class ClaimDraft(FrozenModel):
@@ -72,16 +73,18 @@ def _validate_time(time: TemporalExpression, span: EvidenceSpan) -> None:
         raise ReviewDecisionError("a resolved time requires a start and precision")
     try:
         if time.precision == TemporalPrecision.INSTANT:
-            first, last = (
-                datetime.fromisoformat(time.start),
-                datetime.fromisoformat(time.end or time.start),
-            )
-        else:
-            first, last = date.fromisoformat(time.start), date.fromisoformat(time.end or time.start)
-        if first > last or (
-            time.precision
-            in {TemporalPrecision.MONTH, TemporalPrecision.YEAR, TemporalPrecision.RANGE}
-            and not time.end
+            clock = datetime.fromisoformat(time.start)
+            if clock.tzinfo is None or time.end not in (None, time.start):
+                raise ValueError
+            return
+        first, last = date.fromisoformat(time.start), date.fromisoformat(time.end or time.start)
+        if first.isoformat() != time.start or last.isoformat() != (time.end or time.start):
+            raise ValueError
+        if time.precision == TemporalPrecision.RANGE:
+            if not time.end or first > last:
+                raise ValueError
+        elif (time.start, time.end or time.start) != TemporalNormalizer.calendar_bounds(
+            first, time.precision
         ):
             raise ValueError
     except (ValueError, TypeError) as exc:
@@ -139,6 +142,8 @@ def apply_interpretation(data: CaseData, decision: ReviewDecision) -> CaseData:
             cited = evidence.get(time.evidence_span_id or span.id)
             if cited is None or cited.document_id != document.id:
                 raise ReviewDecisionError("the time must cite evidence in the same document")
+            if not time.matches_anchor(document):
+                raise ReviewDecisionError("the temporal anchor must match the cited document")
             _validate_time(time, cited)
             times.append(
                 time.model_copy(update={"evidence_span_id": cited.id, "time_role": "EVENT"})

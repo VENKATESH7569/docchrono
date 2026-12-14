@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from itertools import pairwise
 from typing import Any, Literal, cast, overload
 
@@ -329,6 +329,18 @@ class Mention(FrozenModel):
         return self
 
 
+def ordered_time(value: str) -> str:
+    """Compare zoned instants in UTC and leave calendar dates as written."""
+    if len(value) > 10:
+        try:
+            clock = datetime.fromisoformat(value)
+            if clock.tzinfo is not None:
+                return clock.astimezone(UTC).isoformat(timespec="microseconds")
+        except (ValueError, OverflowError):
+            pass
+    return value
+
+
 class TemporalExpression(FrozenModel):
     original_text: str
     start: str | None = None
@@ -344,6 +356,20 @@ class TemporalExpression(FrozenModel):
     anchor_raw_span: tuple[int, int] | None = None
     source_offset: str | None = None
     unresolved_reason: str | None = None
+
+    def matches_anchor(self, document: Document) -> bool:
+        if self.anchor_raw_span is None:
+            return True
+        start, end = self.anchor_raw_span
+        return (
+            0 <= start < end
+            and self.anchor_text is not None
+            and len(self.anchor_text) == end - start
+            and (
+                document.metadata.get("docchrono_sanitized_text") is True
+                or document.raw_text[start:end] == self.anchor_text
+            )
+        )
 
 
 class ClaimParticipant(FrozenModel):

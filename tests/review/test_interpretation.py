@@ -170,3 +170,42 @@ def test_selection_and_temporal_validation(case: Case, tmp_path: Path) -> None:
         stripped.review.select(document.id, 0, 12)
     with pytest.raises(ReviewDecisionError):
         stripped.review.apply(stripped.review.add_claim(draft, reason="Again"))
+
+
+@pytest.mark.parametrize(
+    ("precision", "start", "end"),
+    [
+        (TemporalPrecision.INSTANT, "2026-03-05", None),
+        (TemporalPrecision.INSTANT, "2026-03-05T12:00:00", None),
+        (TemporalPrecision.DAY, "2026-03-05", "2026-03-06"),
+        (TemporalPrecision.MONTH, "2026-03-05", "2026-03-31"),
+        (TemporalPrecision.YEAR, "2026-01-01", "2026-08-31"),
+    ],
+)
+def test_manual_time_must_match_its_precision(
+    case: Case, precision: TemporalPrecision, start: str, end: str | None
+) -> None:
+    time = TemporalExpression(
+        original_text="March 5, 2026", precision=precision, start=start, end=end, resolved=True
+    )
+    with pytest.raises(ReviewDecisionError, match="interval"):
+        _add_funding(case, time)
+
+
+def _add_funding(case: Case, time: TemporalExpression) -> Case:
+    doc = case.documents[0]
+    draft = ClaimDraft(
+        span=case.review.select(doc.id, 0, len(doc.raw_text)),
+        predicate="FUNDED",
+        participants=(ClaimParticipant(role="object", literal="Funding"),),
+        temporal=(time,),
+    )
+    return case.review.apply(case.review.add_claim(draft))
+
+
+def test_bad_anchor_is_rejected_before_it_can_prevent_a_save(case: Case) -> None:
+    time = TemporalExpression(
+        original_text="March 5, 2026", anchor_text="Monday", anchor_raw_span=(0, 6)
+    )
+    with pytest.raises(ReviewDecisionError, match="anchor"):
+        _add_funding(case, time)

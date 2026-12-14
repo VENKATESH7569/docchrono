@@ -661,17 +661,8 @@ def _require_temporal_evidence(
         if expression.anchor_raw_span is not None:
             if not evidence_span_id or not expression.anchor_text:
                 raise IntegrityError(f"{label} has an ungrounded anchor")
-            start, end = expression.anchor_raw_span
             doc = documents[evidence_by_id[evidence_span_id].document_id]
-            if (
-                start < 0
-                or end <= start
-                or end - start != len(expression.anchor_text)
-                or (
-                    not doc.metadata.get(_SANITIZED_METADATA_KEY)
-                    and doc.raw_text[start:end] != expression.anchor_text
-                )
-            ):
+            if not expression.matches_anchor(doc):
                 raise IntegrityError(f"{label} anchor does not match its document")
 
 
