@@ -14,6 +14,7 @@ from docchrono.domain import (
     BuildStage,
     CaseConfig,
     CaseData,
+    ClaimKind,
     Document,
     DocumentBuildResult,
     DocumentFailure,
@@ -114,6 +115,7 @@ class Pipeline:
         extraction, document_results = self._extract_documents(ingestion, strict=strict)
         adapter_versions = dict(self._ingestor.adapter_versions)
         adapter_versions.update(dict(extraction.adapter_versions))
+        adapter_versions[self._resolver.name] = self._resolver.version
         manifest = self._manifest(adapter_versions)
 
         try:
@@ -180,9 +182,11 @@ class Pipeline:
     ) -> tuple[ExtractionResult, tuple[DocumentBuildResult, ...]]:
         results: list[ExtractionResult] = []
         document_results = list(ingestion.document_results)
+        interpreted: dict[str, ExtractionResult] = {}
         for document in sorted(ingestion.documents, key=lambda item: item.id):
             try:
                 results.append(self._extractor.extract((document,), config=self.config))
+                interpreted[document.id] = results[-1]
             except Exception as exc:
                 failure = DocumentFailure(
                     code=DocumentFailureCode.EXTRACTION_FAILED,
@@ -204,11 +208,33 @@ class Pipeline:
                         review_items=partial.review_items,
                     )
                     raise BuildFailed("document extraction failed in strict mode", report) from exc
+        for i, result in enumerate(document_results):
+            extraction = interpreted.get(result.document_id or "")
+            skipped = extraction.abstention_span_ids if extraction else ()
+            if result.failures or extraction is None:
+                status = "failed"
+            elif skipped or any(
+                c.kind == ClaimKind.EVENT
+                and (
+                    not c.accepted
+                    or c.modality != "ASSERTED"
+                    or any(not t.resolved for t in c.temporal)
+                )
+                for c in extraction.claims
+            ):
+                status = "ambiguous"
+            elif any(c.kind == ClaimKind.EVENT for c in extraction.claims):
+                status = "events"
+            else:
+                status = "no_events"
+            document_results[i] = result.model_copy(
+                update={"interpretation": status, "abstention_span_ids": skipped}
+            )
         return _combine_extractions(results), tuple(document_results)
 
     def _manifest(self, adapter_versions: Mapping[str, str]) -> BuildManifest:
         return BuildManifest(
-            docchrono_version=_installed_version("docchrono", fallback="0.1.0rc1"),
+            docchrono_version=_installed_version("docchrono", fallback="unknown"),
             python_version=platform.python_version(),
             platform=sys.platform,
             dependency_versions={name: _installed_version(name) for name in _DEPENDENCIES},

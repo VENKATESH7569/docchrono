@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -56,6 +57,7 @@ def _summary(case: Case) -> dict[str, object]:
         "review_items": len(case.review.pending),
         "document_failures": len(failures),
         "failures": [{"code": failure.code, "stage": failure.stage} for failure in failures],
+        "interpretations": dict(Counter(r.interpretation for r in case.report.documents)),
     }
 
 

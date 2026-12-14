@@ -46,6 +46,7 @@ _NON_ALNUM = re.compile(r"[^\w]+", re.UNICODE)
 class _PairScore:
     score: float
     reasons: tuple[str, ...]
+    scoped_match: bool = False
 
 
 class _UnionFind:
@@ -73,7 +74,7 @@ class EntityResolver:
     """Conservative, explainable entity resolution and derived views."""
 
     name = "docchrono.entity-resolver"
-    version = "1"
+    version = "2"
 
     def resolve(
         self,
@@ -107,7 +108,9 @@ class EntityResolver:
                         == evidence_document.get(right.evidence_span_id)
                     ),
                 )
-                auto_merged = pair.score >= effective_config.auto_merge_threshold
+                auto_merged = (
+                    pair.scoped_match and pair.score >= effective_config.auto_merge_threshold
+                )
                 if auto_merged:
                     union.union(left.id, right.id)
                 candidates.append(
@@ -119,11 +122,7 @@ class EntityResolver:
                         auto_merged=auto_merged,
                     )
                 )
-                if (
-                    effective_config.review_threshold
-                    <= pair.score
-                    < effective_config.auto_merge_threshold
-                ):
+                if not auto_merged and pair.score >= effective_config.review_threshold:
                     review_items.append(
                         ReviewItem(
                             id=stable_id("review", "entity-pair", left.id, right.id, pair.score),
@@ -206,7 +205,21 @@ class EntityResolver:
                 and left_identifier.group("value").casefold()
                 == right_identifier.group("value").casefold()
             ):
-                return _PairScore(1.0, ("exact durable identifier",))
+                if left.issuer != right.issuer or dict(left.identity_attributes) != dict(
+                    right.identity_attributes
+                ):
+                    return _PairScore(1.0, ("conflicting issuer or identity attributes",))
+                if left.entity_type not in {EntityType.OTHER, EntityType.DOCUMENT}:
+                    return _PairScore(1.0, ("identifier alone cannot identify this subject",))
+                if left_identifier["scheme"].lower() == "email":
+                    return _PairScore(
+                        1.0, ("same mailbox observation",), left.entity_type == EntityType.OTHER
+                    )
+                if left.issuer is None:
+                    return _PairScore(1.0, ("matching identifier without issuer",))
+                return _PairScore(
+                    1.0, ("exact identifier with matching issuer and attributes",), True
+                )
             return _PairScore(0.0, ("different durable identifiers",))
 
         left_name = cls._normalize_name(left.normalized_text)
