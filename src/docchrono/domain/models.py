@@ -338,6 +338,12 @@ class TemporalExpression(FrozenModel):
     is_relative: bool = False
     resolved: bool = False
     evidence_span_id: str | None = None
+    time_role: Literal["EVENT", "DOCUMENT", "UNATTRIBUTED"] = "UNATTRIBUTED"
+    anchor_source: str | None = None
+    anchor_text: str | None = None
+    anchor_raw_span: tuple[int, int] | None = None
+    source_offset: str | None = None
+    unresolved_reason: str | None = None
 
 
 class ClaimParticipant(FrozenModel):
@@ -565,6 +571,8 @@ class Transfer(FrozenModel):
     previous_decision_id: str
     decision_id: str | None = None
     reason: str
+    action: ReviewAction
+    previous_targets: tuple[str, ...]
 
 
 class CaseData(FrozenModel):
@@ -583,7 +591,7 @@ class CaseData(FrozenModel):
     report: BuildReport
     migrated_from: Literal["1.0"] | None = None
     historical_decisions: int = Field(default=0, ge=0)
-    parent_revision: str | None = None
+    parent_revision: str | None = Field(default=None, pattern=r"^revision_[0-9a-f]{24}$")
     lineage: tuple[LineageLink, ...] = ()
     transfers: tuple[Transfer, ...] = ()
     review_base: CaseData | None = Field(default=None, exclude=True, repr=False)

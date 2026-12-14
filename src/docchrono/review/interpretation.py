@@ -140,7 +140,9 @@ def apply_interpretation(data: CaseData, decision: ReviewDecision) -> CaseData:
             if cited is None or cited.document_id != document.id:
                 raise ReviewDecisionError("the time must cite evidence in the same document")
             _validate_time(time, cited)
-            times.append(time.model_copy(update={"evidence_span_id": cited.id}))
+            times.append(
+                time.model_copy(update={"evidence_span_id": cited.id, "time_role": "EVENT"})
+            )
         identifier = replacement_id(decision, index)
         claims[identifier] = Claim(
             id=identifier,
