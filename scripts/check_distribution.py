@@ -10,6 +10,13 @@ REQUIRED_PACKAGE_FILES = {
     "docchrono/case.py",
     "docchrono/cli.py",
     "docchrono/py.typed",
+    "docchrono/lineage.py",
+    "docchrono/exports.py",
+    "docchrono/workbench/index.html",
+    "docchrono/workbench/style.css",
+    "docchrono/workbench/app.js",
+    "docchrono/workbench/editor.js",
+    "docchrono/workbench/reader.js",
 }
 
 
@@ -43,7 +50,23 @@ def main() -> int:
     }
     wheel_license_missing = required_license_names - wheel_license_names
     sdist_files = _sdist_files(sdists[0])
-    sdist_required = {"README.md", "LICENSE", "NOTICE", "pyproject.toml", "src/docchrono/case.py"}
+    sdist_required = {
+        "README.md",
+        "LICENSE",
+        "NOTICE",
+        "pyproject.toml",
+        "src/docchrono/case.py",
+        "tests/fixtures/legacy-1.0.json",
+        "examples/contract-review/run.py",
+        "examples/contract-review/expected.json",
+        "examples/contract-review/inputs/05-ledger.txt",
+        "examples/custom-loader/run.py",
+        "examples/custom-extractor/run.py",
+        "benchmarks/data/v1.json",
+        "benchmarks/scorer/__main__.py",
+        "docs/supported-behavior.md",
+        "docs/images/contract-review.png",
+    }
     sdist_missing = sdist_required - sdist_files
     if wheel_missing or wheel_license_missing or sdist_missing:
         print(f"wheel missing: {sorted(wheel_missing)}", file=sys.stderr)
