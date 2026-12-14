@@ -7,7 +7,7 @@ import pytest
 from bs4 import BeautifulSoup
 
 from docchrono import Case
-from docchrono.domain import ClaimParticipant
+from docchrono.domain import ClaimParticipant, Modality, Polarity
 from docchrono.exports import export_csv, export_html, preview
 from docchrono.persistence import dumps_case_data
 from docchrono.review import ClaimDraft
@@ -69,6 +69,27 @@ def test_report_contract_and_omissions(reviewed: Case, tmp_path: Path) -> None:
     assert "Funds cleared yesterday" in quoted
     assert "Funds cleared yesterday" not in json.dumps(preview(reviewed))
     assert dumps_case_data(reviewed.data) == raw
+
+
+def test_report_titles_keep_denials_and_uncertainty_visible(reviewed: Case) -> None:
+    doc = next(d for d in reviewed.documents if d.raw_text.startswith("Funds"))
+    draft = ClaimDraft(
+        span=reviewed.review.select(doc.id, 0, 13),
+        predicate="TRANSFERRED",
+        participants=(ClaimParticipant(role="object", literal="Funds"),),
+        polarity=Polarity.UNKNOWN,
+        modality=Modality.POSSIBLE,
+    )
+    case = reviewed.review.apply(reviewed.review.add_claim(draft))
+    records = list(csv.DictReader(StringIO(export_csv(case))))
+    titles = {row["title"] for row in records if row["record"] == "claim"}
+    assert "Jordan Ellis · Did not approve · Contract #428" in titles
+    assert "Possible · Unknown polarity · Transferred · Funds" in titles
+    report = BeautifulSoup(export_html(case), "html.parser")
+    assert {link.get_text() for link in report.select("tbody a")} == titles
+    for link in report.select("tbody a"):
+        heading = report.select_one(str(link["href"]) + " h3")
+        assert heading is not None and heading.get_text() == link.get_text()
 
 
 def test_inert_report_links_and_source_text(reviewed: Case, tmp_path: Path) -> None:

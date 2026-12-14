@@ -1,5 +1,5 @@
 import {button, edit, element as el, field} from "./editor.js"
-import {participants, readRecord, taskName, taskSources, title, when, words} from "./reader.js"
+import {participants, readRecord, taskName, taskSources, when, words} from "./reader.js"
 
 const $ = id => document.getElementById(id)
 const token = location.hash.slice(1)
@@ -51,7 +51,7 @@ function update(snapshot) {
     const pending = [...new Set(ids.flatMap(id => issues.get(id) || []))]
     const scope = [c.polarity !== "AFFIRMED" && c.polarity, c.modality !== "ASSERTED" && c.modality].filter(Boolean)
     return {
-      id: c.id, claim: c, title: title(data, c), status: c.status.state, pending, names,
+      id: c.id, claim: c, title: c.title, status: c.status.state, pending, names,
       subtitle: [...scope, names[0], names.length > 1 && "+" + (names.length - 1) + (names.length === 2 ? " copy" : " copies")].filter(Boolean).join(" · "),
       date: when(c)
     }

@@ -107,6 +107,13 @@ def check(page: Page, server: Workbench, folder: Path, screenshot: Path | None) 
         )
     page.goto((folder / "chronology.html").as_uri())
     expect(page.get_by_text(LINE, exact=True)).to_be_visible()
+    for width in (320, 768, 1440):
+        page.set_viewport_size({"width": width, "height": 960})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if width == 320:
+            assert page.locator("tbody td").first.evaluate("cell => cell.clientWidth >= 240")
+    page.get_by_role("link", name="Jordan Ellis · Did not approve · Contract #428").click()
+    expect(page.locator("article:target blockquote")).to_contain_text("did not approve")
     assert not remote and not errors, (remote, errors)
 
 

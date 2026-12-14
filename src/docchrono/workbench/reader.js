@@ -20,18 +20,6 @@ export function participants(data, claim) {
   }))
 }
 
-export function title(data, claim) {
-  const people = participants(data, claim)
-  const subject = people.find(p => ["actor", "source"].includes(p.role))?.value
-  const object = people.find(p => ["object", "target", "address", "beneficiary"].includes(p.role))?.value
-  const detail = object || people.find(p => p.role === "description")?.value
-  let verb = words(claim.predicate)
-  if (claim.polarity === "NEGATED") verb = claim.predicate === "APPROVED" ? "Did not approve" : "Negated " + verb
-  if (claim.polarity === "UNKNOWN") verb = "Uncertain " + verb
-  if (claim.modality !== "ASSERTED") verb = words(claim.modality) + " · " + verb
-  return [subject, verb, detail].filter(Boolean).join(" · ")
-}
-
 export function taskName(data, item) {
   if (item.kind === "entity_merge_candidate") {
     const [first, second] = item.target_ids.map(id => data.mentions[id]?.text)
@@ -235,7 +223,7 @@ export async function readRecord(root, data, row, api, open, jump) {
     }
     append(actions)
     for (const id of item.target_ids) {
-      if (data.claimMap.has(id)) append(button(title(data, data.claimMap.get(id)), () => jump("chronology", id), "link"))
+      if (data.claimMap.has(id)) append(button(data.claimMap.get(id).title, () => jump("chronology", id), "link"))
     }
   } else if (row.decision) {
     const d = row.decision

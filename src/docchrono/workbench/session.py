@@ -10,7 +10,7 @@ from docchrono.case import Case
 from docchrono.domain import ClaimKind, ClaimParticipant, Modality, Polarity, TemporalExpression
 from docchrono.domain.models import FrozenModel
 from docchrono.errors import ReviewDecisionError
-from docchrono.exports import ordered_claims, preview
+from docchrono.exports import claim_title, ordered_claims, participant_names, preview
 from docchrono.persistence import is_sanitized_case
 from docchrono.review import ClaimDraft
 
@@ -115,6 +115,7 @@ class Command(Revision):
 def state(case: Case) -> dict[str, object]:
     book = case.review
     names = {s.id: PureWindowsPath(s.filename).name for s in case.source_references}
+    people = participant_names(case)
     active = {d.id for d in book.effective}
     status = book.interpretations
     return {
@@ -144,7 +145,11 @@ def state(case: Case) -> dict[str, object]:
         ],
         "failures": [f"{f.stage} / {f.code}" for f in case.report.failures],
         "claims": [
-            {**c.model_dump(mode="json"), "status": status[c.id].model_dump(mode="json")}
+            {
+                **c.model_dump(mode="json"),
+                "title": claim_title(c, people),
+                "status": status[c.id].model_dump(mode="json"),
+            }
             for c in ordered_claims(case)
         ],
         "mentions": {

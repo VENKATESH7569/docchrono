@@ -97,14 +97,38 @@ def ordered_claims(case: Case) -> list[Claim]:
     return sorted(case.claims, key=order)
 
 
+def participant_names(case: Case) -> dict[str, str]:
+    names = {e.id: e.canonical_name for e in case.entities}
+    names.update({m.id: m.text for m in case.mentions})
+    return names
+
+
+def claim_title(claim: Claim, names: dict[str, str]) -> str:
+    def first(*roles: str) -> str:
+        for p in claim.participants:
+            if p.role in roles:
+                return p.literal or names.get(p.mention_id or p.entity_id or "", "")
+        return ""
+
+    subject = first("actor", "source")
+    detail = first("object", "target", "address", "beneficiary") or first("description")
+    verb = claim.predicate.replace("_", " ").capitalize()
+    if claim.polarity == "NEGATED":
+        verb = "Did not approve" if claim.predicate == "APPROVED" else f"Negated · {verb}"
+    elif claim.polarity == "UNKNOWN":
+        verb = f"Unknown polarity · {verb}"
+    if claim.modality != "ASSERTED":
+        verb = f"{claim.modality.capitalize()} · {verb}"
+    return " · ".join(part for part in (subject, verb, detail) if part)
+
+
 def _rows(case: Case, quotes: bool) -> Iterator[dict[str, str]]:
     sources = {s.id: PureWindowsPath(s.filename).name for s in case.source_references}
     files = {
         d.id: _json(sorted(sources[k] for k in d.source_reference_ids)) for d in case.documents
     }
     spans = {s.id: s for s in case.evidence_spans}
-    people = {e.id: e.canonical_name for e in case.entities}
-    people.update({m.id: m.text for m in case.mentions})
+    people = participant_names(case)
     events = {claim_id: e for e in case.events for claim_id in e.claim_ids}
     book = case.review
     decisions = {d.id: d for d in book.decisions}
@@ -147,13 +171,14 @@ def _rows(case: Case, quotes: bool) -> Iterator[dict[str, str]]:
             flags.add("unresolved time")
         if any(t.resolved and t.end and t.end != t.start for t in claim.temporal):
             flags.add("interval")
+        title = claim_title(claim, people)
         for key in claim.evidence_span_ids:
             span = spans[key]
             yield {
                 "record": "claim",
                 "event_id": event.id if event else "",
                 "claim_id": claim.id,
-                "title": event.title if event else claim.predicate,
+                "title": title,
                 "predicate": claim.predicate,
                 "kind": claim.kind,
                 "participants": _json(roles),
@@ -293,6 +318,17 @@ td,th {padding:.55rem;border-bottom:1px solid #dbe2de;vertical-align:top}
 dt {font-weight:600} dd {margin:0}
 dl {display:grid;grid-template-columns:minmax(7rem,20%) 1fr;gap:.4rem 1rem;font-size:.9rem}
 small {font-size:.85rem;color:#3b595a} :target{outline:2px solid #167265}
+@media screen and (max-width:36rem) {
+  thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  table,tbody,tbody tr,td,dl {display:block}
+  td {border:0;padding:.2rem .85rem}
+  tbody tr {padding:.65rem 0}
+  tbody tr+tr {border-top:1px solid #cad6d2}
+  td:first-child {font-weight:600}
+  td:last-child {font-size:.9rem;color:#3b595a}
+  dt {margin-top:.65rem}
+  article {padding:.85rem}
+}
 @media print {body{padding:0} article{break-inside:auto} a{color:inherit}}
 """
 
