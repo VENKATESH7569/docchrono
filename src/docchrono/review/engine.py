@@ -20,7 +20,7 @@ from docchrono.errors import ReviewDecisionError
 from docchrono.extraction import ExtractionResult
 from docchrono.resolution import EntityResolver
 from docchrono.resolution.opposing import opposing_items
-from docchrono.review.decisions import expected_decision_id
+from docchrono.review.decisions import distinguish_pending, expected_decision_id
 from docchrono.review.interpretation import apply_interpretation
 
 _INCLUSION = {ReviewAction.ACCEPT, ReviewAction.REJECT}
@@ -53,15 +53,34 @@ class ReviewEngine:
             raise ReviewDecisionError(
                 "replay requires an unreviewed build or historical checkpoint"
             )
+        log = _append_unique(base.review_decisions, tuple(decisions or ()))
+        new = log[base.historical_decisions :]
+        if not new:
+            return base
+        # Only these targets survive every prefix without a change of identity.
+        claims = {c.id for c in base.claims}
+        notes = claims | {doc.id for doc in base.documents}
+        reserved = {t.previous_decision_id for t in base.transfers if not t.decision_id}
+        if all(
+            len(d.target_ids) == 1
+            and d.id not in reserved
+            and (
+                (d.action in _INCLUSION and d.target_ids[0] in claims)
+                or (d.action == ReviewAction.NOTE and d.target_ids[0] in notes)
+            )
+            for d in new
+        ):
+            projected = _project(base, self.effective_decisions(new))
+            return projected.model_copy(update={"review_base": base, "review_decisions": log})
         result = base
-        for decision in _append_unique(base.review_decisions, tuple(decisions or ()))[
-            base.historical_decisions :
-        ]:
+        for decision in new:
             result = self._append(result, decision)
         return result
 
     def _append(self, current: CaseData, decision: ReviewDecision) -> CaseData:
         base = current.review_base or current
+        if distinguish_pending(current, decision).id != decision.id:
+            raise ReviewDecisionError("create a fresh decision for this revision")
         log = (*current.review_decisions, decision)
         active = self.effective_decisions(log[base.historical_decisions :])
         _validate_subject(current, decision, active)
@@ -287,8 +306,6 @@ def _project(base: CaseData, decisions: tuple[ReviewDecision, ...]) -> CaseData:
                 stale.add(d.id)
                 continue
             data = _group_events(data, d)
-        if d.action == ReviewAction.NOTE and d.target_ids[0] not in _all_record_ids(data):
-            stale.add(d.id)
     opposing = opposing_items(
         data.claims,
         data.mentions,
@@ -302,12 +319,12 @@ def _project(base: CaseData, decisions: tuple[ReviewDecision, ...]) -> CaseData:
         for d in decisions
         if d.action == ReviewAction.ASSESS_CONFLICT and d.target_ids[0] not in current_ids
     )
-    return data.model_copy(
-        update={
-            "stale_decisions": tuple(sorted(stale)),
-            "review_items": _unique_records((*retained, *opposing)),
-        }
+    data = data.model_copy(update={"review_items": _unique_records((*retained, *opposing))})
+    records = _all_record_ids(data)
+    stale.update(
+        d.id for d in decisions if d.action == ReviewAction.NOTE and d.target_ids[0] not in records
     )
+    return data.model_copy(update={"stale_decisions": tuple(sorted(stale))})
 
 
 def merged_entity_id(target_ids: Iterable[str]) -> str:

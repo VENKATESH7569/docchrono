@@ -10,6 +10,7 @@ from docchrono.domain.models import FrozenModel, LineageLink, Transfer
 from docchrono.errors import ReviewDecisionError
 from docchrono.persistence import is_sanitized_case
 from docchrono.review import ReviewBook, ReviewEngine, create_decision
+from docchrono.review.decisions import distinguish_pending
 from docchrono.review.interpretation import drafts
 
 Kind = Literal["document", "entity", "claim", "event"]
@@ -278,58 +279,62 @@ def revise(parent: CaseData, fresh: CaseData) -> CaseData:
         raise ReviewDecisionError("rebasing requires full case text")
     engine = ReviewEngine()
     base = parent.review_base or parent
-    result = fresh
     reason = ""
     if not parent.report.complete or not fresh.report.complete:
         reason = "Incomplete processing. Check missing or failed sources."
     elif parent.migrated_from or _build(parent) != _build(fresh):
         reason = "Schema, policy, parser, extractor or dependency version changed."
     pending = _pending(parent)
-    transfers = [t for t in parent.transfers if t.previous_decision_id in pending]
+    transfers = [
+        t for t in parent.transfers if t.decision_id is None and t.previous_decision_id in pending
+    ]
+    revision = revision_id(parent)
+    result = fresh.model_copy(update={"parent_revision": revision, "transfers": tuple(transfers)})
     active = {d.id for d in ReviewBook(parent).effective}
     previous = base
     for index, decision in enumerate(parent.review_decisions):
         historical = index < base.historical_decisions
-        if decision.action != ReviewAction.ACKNOWLEDGE and (
-            historical or decision.id in active or decision.id in pending
+        if decision.action == ReviewAction.ACKNOWLEDGE or not (
+            historical or decision.id in active or decision.id in parent.stale_decisions
         ):
-            problem = reason
-            if decision.id in parent.stale_decisions:
-                problem = "A previous decision lost its subject."
-            if not problem:
-                left, right = _fingerprints(previous), _fingerprints(result)
-                required = _dependencies(decision, previous) | _dependencies(decision, result)
+            continue
+        carried = None
+        problem = reason
+        if decision.id in parent.stale_decisions:
+            problem = "A previous decision lost its subject."
+        if not problem:
+            left, right = _fingerprints(previous), _fingerprints(result)
+            required = _dependencies(decision, previous) | _dependencies(decision, result)
+            candidate = create_decision(
+                decision.action,
+                decision.target_ids,
+                payload=decision.payload,
+                reason=decision.reason,
+                actor=decision.actor,
+                recorded_at=decision.recorded_at,
+            )
+            try:
+                previous = engine.apply(previous, (distinguish_pending(previous, candidate),))
                 if any(k not in left or left[k] != right.get(k) for k in required):
                     problem = "Target, evidence, identity membership or interpretation changed."
-            carried = None
-            if not problem:
-                candidate = create_decision(
-                    decision.action,
-                    decision.target_ids,
-                    payload=decision.payload,
-                    reason=decision.reason,
-                    actor=decision.actor,
-                    recorded_at=decision.recorded_at,
-                )
-                try:
+                else:
+                    candidate = distinguish_pending(result, candidate)
                     result = engine.apply(result, (candidate,))
                     carried = candidate.id
-                except ReviewDecisionError:
-                    problem = "A prerequisite decision could not be replayed."
-            transfers.append(
-                Transfer(
-                    previous_decision_id=decision.id,
-                    decision_id=carried,
-                    action=decision.action,
-                    previous_targets=decision.target_ids,
-                    reason=problem or "Unchanged evidence and policy.",
-                )
+            except ReviewDecisionError:
+                problem = "A prerequisite decision could not be replayed."
+        transfers.append(
+            Transfer(
+                previous_decision_id=decision.id,
+                decision_id=carried,
+                action=decision.action,
+                previous_targets=decision.target_ids,
+                reason=problem or "Unchanged evidence and policy.",
             )
-        if not historical and not reason:
-            previous = engine.apply(previous, (decision,))
+        )
     checkpoint = fresh.model_copy(
         update={
-            "parent_revision": revision_id(parent),
+            "parent_revision": revision,
             "lineage": compare(parent, result).links,
             "transfers": tuple(transfers),
         }

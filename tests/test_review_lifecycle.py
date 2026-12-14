@@ -67,3 +67,36 @@ def test_keep_separate_blocks_transitive_merge(source_case: Case, tmp_path: Path
     reopened = Case.load(path)
     with pytest.raises(ReviewDecisionError, match="separate"):
         reopened.review.apply(reopened.review.merge_entities((merged_entity_id(pair), right.id)))
+
+
+def test_note_on_a_removed_event_needs_revalidation_after_grouping(source_case: Case) -> None:
+    first, second, _ = source_case.events
+    note = source_case.review.note(first.id, "Verify the participant")
+    noted = source_case.review.apply(note)
+    group = noted.review.group_events((first.id, second.id))
+    grouped = noted.review.apply(group)
+    assert note.id in grouped.data.stale_decisions
+    assert note not in grouped.review.effective
+    restored = grouped.review.apply(grouped.review.undo(group.id))
+    assert note in restored.review.effective
+    assert not restored.data.stale_decisions
+
+
+def test_replaying_many_notes_and_direct_claim_decisions_preserves_validation(
+    source_case: Case, tmp_path: Path
+) -> None:
+    claim = source_case.claims[0]
+    notes = [source_case.review.note(claim.id, f"Observation {i}") for i in range(120)]
+    rejected = source_case.review.reject(claim.id)
+    restored = source_case.review.accept(claim.id, supersedes=rejected.id)
+    log = (*notes, rejected, restored)
+    replayed = ReviewEngine().replay(source_case.data, log)
+    checked = Case(replayed)
+    assert checked.review.status(claim.id).decision_id == restored.id
+    assert checked.review_decisions == log
+    assert Case.load(checked.save(tmp_path / "history.json")).data == replayed
+    bad = notes[0].model_copy(update={"id": "other"})
+    with pytest.raises(ReviewDecisionError):
+        ReviewEngine().replay(source_case.data, (bad, *log))
+    with pytest.raises(ReviewDecisionError):
+        ReviewEngine().replay(source_case.data, (*log, source_case.review.note("missing", "x")))

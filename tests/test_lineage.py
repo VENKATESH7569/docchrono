@@ -186,3 +186,87 @@ def test_effective_decision_supersedes_across_revisions(parent: Case, tmp_path: 
     assert carry.data.transfers[0].previous_decision_id == decision.id
     assert len(carry.review_decisions) == 1
     assert Case.load(carry.save(tmp_path / "carried.json")).data == carry.data
+
+
+def test_new_review_cannot_take_the_id_of_an_unresolved_transfer(
+    parent: Case, tmp_path: Path
+) -> None:
+    fresh = Case.build(tmp_path, config=CaseConfig(auto_merge_threshold=0.99))
+    child = parent.revise(fresh)
+    original = parent.review_decisions[0]
+    record = parent.claims[0].id
+    decision = child.review.accept(record, reason=original.reason)
+    checked = child.review.apply(decision)
+    grandchild = checked.revise(fresh)
+    restored = Case.load(grandchild.save(tmp_path / "checked.json"))
+    assert decision.id != original.id
+    assert restored.review.status(record).decision_id == decision.id
+    assert restored.data == grandchild.data
+    assert {item.target_ids for item in restored.review.pending if item.kind == "revalidation"} == {
+        (original.id,)
+    }
+    acknowledged = restored.review.apply(
+        restored.review.acknowledge(original.id, reason="Explicitly checked under new policy")
+    )
+    assert not acknowledged.diff(acknowledged.revise(fresh)).revalidation
+
+
+def test_an_unchanged_rebuild_preserves_an_explicit_reinstatement(
+    parent: Case, tmp_path: Path
+) -> None:
+    fresh = Case.build(tmp_path)
+    key = parent.claims[0].id
+    rejected = fresh.review.apply(fresh.review.reject(key))
+    decision = rejected.review.accept(
+        key, reason="Checked", supersedes=rejected.review_decisions[0].id
+    )
+    checked = rejected.review.apply(decision)
+    next_case = checked.revise(fresh)
+    assert next_case.review.status(key).state == "reviewed"
+    assert next_case.data.transfers[0].previous_decision_id == decision.id
+    assert len(next_case.review_decisions) == 1
+    assert not any(i.kind == "revalidation" for i in next_case.review.pending)
+    assert Case.load(next_case.save(tmp_path / "next.json")).data == next_case.data
+
+
+def test_a_transferred_note_that_loses_its_target_is_revalidated_once(tmp_path: Path) -> None:
+    path = tmp_path / "letter.txt"
+    path.write_text("Jordan Ellis approved Contract #428.", encoding="utf-8")
+    fresh = Case.build(path)
+    note = fresh.review.note(fresh.events[0].id, "Check date")
+    child = fresh.review.apply(note).revise(fresh)
+    rejected = child.review.apply(child.review.reject(child.claims[0].id))
+    assert note.id in rejected.data.stale_decisions
+    grandchild = rejected.revise(fresh)
+    saved = Case.load(grandchild.save(tmp_path / "note.json"))
+    assert not saved.events
+    assert saved.diff(saved).revalidation == (note.id,)
+    assert len([t for t in saved.data.transfers if t.previous_decision_id == note.id]) == 1
+
+
+def test_lineage_cannot_mislabel_or_reuse_members(tmp_path: Path) -> None:
+    source = tmp_path / "one.txt"
+    source.write_text("A sample document.", encoding="utf-8")
+    original = Case.build(source)
+    child = original.revise(original)
+    link = next(x for x in child.data.lineage if x.kind == "document")
+    assert link.relation == "unchanged"
+    for changes in (
+        {"relation": "merged"},
+        {"current": ()},
+        {"current": ("unrelated",)},
+        {"previous": link.previous * 2},
+    ):
+        invalid = link.model_copy(update=changes)
+        with pytest.raises(IntegrityError, match="lineage"):
+            dumps_case_data(child.data.model_copy(update={"lineage": (invalid,)}))
+    with pytest.raises(IntegrityError, match="lineage"):
+        dumps_case_data(child.data.model_copy(update={"lineage": (link, link)}))
+
+
+def test_repeated_prior_decision_must_be_made_in_the_new_revision(
+    parent: Case, tmp_path: Path
+) -> None:
+    child = parent.revise(Case.build(tmp_path, config=CaseConfig(auto_merge_threshold=0.99)))
+    with pytest.raises(ReviewDecisionError, match="fresh decision"):
+        child.review.apply(parent.review_decisions[0])

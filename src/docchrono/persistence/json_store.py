@@ -340,11 +340,18 @@ def validate_case_data(data: CaseData, *, sanitized: bool | None = None) -> None
     _require_unique_ids("review decision", data.review_decisions)
     if (data.lineage or data.transfers) and not data.parent_revision:
         raise IntegrityError("lineage and transfers require a parent revision")
+    _require_lineage(data)
     prior = {t.previous_decision_id for t in data.transfers}
     if len(prior) != len(data.transfers):
         raise IntegrityError("duplicated previous decision")
     decisions = {d.id: d for d in data.review_decisions}
     for transfer in data.transfers:
+        if (
+            not transfer.previous_decision_id
+            or not transfer.previous_targets
+            or not transfer.reason.strip()
+        ):
+            raise IntegrityError("incomplete decision transfer")
         if transfer.decision_id is not None:
             decision = decisions.get(transfer.decision_id)
             if (
@@ -578,6 +585,34 @@ def _enforce_json_nesting(text: str) -> None:
                 depth = 0
 
 
+def _require_lineage(data: CaseData) -> None:
+    if not data.parent_revision:
+        return
+    members: set[tuple[str, str, str]] = set()
+    for link in data.lineage:
+        old, new = len(link.previous), len(link.current)
+        valid = {
+            "added": old == 0 and new > 0,
+            "removed": new == 0 and old > 0,
+            "unchanged": old == new == 1 and link.previous == link.current,
+            "replaced": old == new == 1,
+            "merged": old > 1 and new == 1,
+            "split": new > 1 and old == 1,
+            "ambiguous": min(old, new) >= 1 and max(old, new) > 1,
+        }
+        if not valid.get(link.relation):
+            raise IntegrityError("lineage relation does not match its members")
+        for side, ids in (("previous", link.previous), ("current", link.current)):
+            for identifier in ids:
+                member = (link.kind, side, identifier)
+                if not identifier or member in members:
+                    raise IntegrityError("missing or duplicate lineage member")
+                members.add(member)
+    documents = {key for kind, side, key in members if kind == "document" and side == "current"}
+    if documents != {doc.id for doc in data.documents}:
+        raise IntegrityError("lineage does not match the revised documents")
+
+
 def _enforce_record_budget(payload: Mapping[str, object]) -> None:
     count = 0
 
@@ -610,6 +645,14 @@ def _enforce_record_budget(payload: Mapping[str, object]) -> None:
     )
     collections = {name: add_collection(payload.get(name)) for name in top_level_names}
 
+    for link in collections["lineage"]:
+        if isinstance(link, dict):
+            ends = cast("dict[str, object]", link)
+            add_collection(ends.get("previous"))
+            add_collection(ends.get("current"))
+    for transfer in collections["transfers"]:
+        if isinstance(transfer, dict):
+            add_collection(cast("dict[str, object]", transfer).get("previous_targets"))
     for decision in collections["review_decisions"]:
         if isinstance(decision, dict):
             body = cast("dict[str, object]", decision).get("payload")

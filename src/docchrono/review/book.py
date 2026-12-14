@@ -7,7 +7,7 @@ from docchrono.domain import CaseData, EvidenceSpan, ReviewAction, ReviewDecisio
 from docchrono.domain.ids import stable_id
 from docchrono.errors import ReviewDecisionError
 from docchrono.extraction import ExtractionEngine
-from docchrono.review.decisions import create_decision
+from docchrono.review.decisions import create_decision, distinguish_pending
 from docchrono.review.engine import ReviewEngine, merged_entity_id
 from docchrono.review.interpretation import (
     ClaimDraft,
@@ -232,6 +232,7 @@ class ReviewBook(Generic[SnapshotT]):
         decision = create_decision(
             action, targets, payload=payload, reason=reason, supersedes=supersedes
         )
+        decision = distinguish_pending(self._data, decision)
         for previous in self.decisions[self._data.historical_decisions :]:
             if previous.supersedes == decision.id and previous.action in {
                 ReviewAction.RETRACT,
@@ -243,9 +244,9 @@ class ReviewBook(Generic[SnapshotT]):
                     decision.target_ids,
                     reason=reason,
                     supersedes=supersedes,
-                    payload={**(payload or {}), "after_undo": previous.id},
+                    payload={**decision.payload, "after_undo": previous.id},
                 )
-        return decision
+        return distinguish_pending(self._data, decision)
 
     def keep_separate(self, item_id: str, *, reason: str | None = None) -> ReviewDecision:
         return self._decision(ReviewAction.KEEP_SEPARATE, (item_id,), reason=reason)
